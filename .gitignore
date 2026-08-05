@@ -1,0 +1,7 @@
+node_modules/
+*.pptx
+!examples/*.pptx
+out-*.pptx
+test-deck.pptx
+.env
+npm-debug.log*
