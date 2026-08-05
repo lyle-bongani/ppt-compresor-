@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>PPTX Compressor — shrink huge PowerPoint files in your browser</title>
+<meta name="description" content="Compress large .pptx presentations without changing their layout, fonts or design. Runs entirely in your browser — nothing is uploaded." />
+<link rel="stylesheet" href="./style.css" />
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🗜️</text></svg>" />
+</head>
+<body>
+<div class="shell">
+
+  <header class="head">
+    <div class="mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/>
+      </svg>
+    </div>
+    <div>
+      <h1>PPTX Compressor</h1>
+      <p class="sub">Shrink oversized presentations. Layout, fonts, animations and design stay exactly as they are.</p>
+    </div>
+  </header>
+
+  <p class="privacy">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M12 3l7 3v6c0 4.2-2.8 7.6-7 9-4.2-1.4-7-4.8-7-9V6l7-3z"/><path d="M9.2 12.2l1.9 1.9 3.8-3.8"/>
+    </svg>
+    <span><strong>Your file never leaves this device.</strong> Everything runs inside your browser — there is no server, no upload, and no size limit beyond your own memory.</span>
+  </p>
+
+  <main>
+    <section id="dropzone" class="drop" tabindex="0" role="button"
+             aria-label="Choose a .pptx file or drop one here">
+      <input id="file" type="file" accept=".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation" hidden />
+      <svg class="drop-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5"/>
+        <path d="M3.5 15v3A2.5 2.5 0 0 0 6 20.5h12a2.5 2.5 0 0 0 2.5-2.5v-3"/>
+      </svg>
+      <p class="drop-title">Drop a <strong>.pptx</strong> here, or click to browse</p>
+      <p class="drop-hint">Works offline · nothing is uploaded anywhere</p>
+    </section>
+
+    <div id="fileCard" class="filecard" hidden>
+      <div class="filecard-icon" aria-hidden="true">PPTX</div>
+      <div class="filecard-body">
+        <p class="filecard-name" id="fileName"></p>
+        <p class="filecard-size" id="fileSize"></p>
+      </div>
+      <button type="button" class="ghost" id="clearFile">Change</button>
+    </div>
+
+    <section class="block" id="presetBlock">
+      <h2 class="block-title">Compression level</h2>
+      <div class="presets" id="presets" role="radiogroup" aria-label="Compression level"></div>
+
+      <details class="advanced">
+        <summary>Advanced options</summary>
+        <label class="check">
+          <input type="checkbox" id="stripUnused" checked />
+          <span><strong>Remove orphaned media</strong> — images left in the file that no slide points to.</span>
+        </label>
+        <label class="check">
+          <input type="checkbox" id="dropThumbnail" checked />
+          <span><strong>Drop the preview thumbnail</strong> — PowerPoint regenerates it on next save.</span>
+        </label>
+      </details>
+    </section>
+
+    <button id="go" class="primary" disabled>Compress presentation</button>
+
+    <section class="block progress" id="progress" hidden aria-live="polite">
+      <div class="bar"><div class="bar-fill" id="barFill"></div></div>
+      <p class="progress-msg" id="progressMsg">Starting…</p>
+    </section>
+
+    <section class="result" id="result" hidden aria-live="polite">
+      <div class="result-head">
+        <div class="savings">
+          <span class="savings-num" id="savingsPct">—</span>
+          <span class="savings-label">smaller</span>
+        </div>
+        <div class="sizes">
+          <div><span class="k">Before</span><span class="v" id="sizeBefore">—</span></div>
+          <div class="arrow" aria-hidden="true">→</div>
+          <div><span class="k">After</span><span class="v strong" id="sizeAfter">—</span></div>
+        </div>
+      </div>
+      <a id="download" class="primary" download>Download compressed file</a>
+      <ul class="details" id="details"></ul>
+      <div class="warnings" id="warnings" hidden></div>
+      <button type="button" class="ghost wide" id="again">Compress another file</button>
+    </section>
+
+    <div class="error" id="error" hidden role="alert"></div>
+  </main>
+
+  <section class="notes">
+    <h2>What it actually does</h2>
+    <p>
+      A <code>.pptx</code> is a ZIP archive. Decks balloon past a gigabyte for boring, fixable reasons —
+      and this tool fixes each one directly rather than re-saving the whole file.
+    </p>
+    <ul>
+      <li><strong>Right-sizes images.</strong> A 4000&times;3000 photo sitting in a 3-inch box wastes roughly
+        95% of its pixels — a projector physically cannot display them. Each image is measured against the
+        shape it lives in and resampled to match, in halving steps so nothing aliases.</li>
+      <li><strong>Keeps graphics as graphics.</strong> Screenshots, charts and logos stay PNG; only photographs
+        become JPEG. Forcing everything to JPEG would put visible ringing around text.</li>
+      <li><strong>Deduplicates media.</strong> A logo pasted onto 60 slides is often stored 60 times. It is stored once.</li>
+      <li><strong>Removes orphans.</strong> Images you deleted from a slide frequently stay inside the package forever.</li>
+      <li><strong>Repacks the archive</strong> at maximum deflate and strips the generated preview thumbnail.</li>
+    </ul>
+    <p class="honest">
+      <strong>An honest note on “no quality loss”.</strong> Truly lossless recompression — not touching a single
+      pixel — typically returns 5&ndash;20%, and <em>Lossless</em> mode does exactly that. The dramatic reductions
+      come from discarding resolution that was never visible in the first place. That is not lossless in the
+      mathematical sense, but at <em>Balanced</em> your slides look identical when presented, printed or exported,
+      and your text, fonts, layout, transitions, animations, speaker notes and embedded objects are carried
+      through completely untouched.
+    </p>
+    <p>
+      <strong>Limits.</strong> Only <code>.pptx</code> — open a legacy <code>.ppt</code> in PowerPoint and
+      “Save As” first. Vector media (EMF, WMF, SVG) and animated GIFs are deliberately left alone. Embedded
+      video passes through untouched, since browsers cannot re-encode it; if your deck is mostly video, use the
+      <a href="https://github.com/lyle-bongani/ppt-compresor-" rel="noopener">command-line version</a>, which
+      can, via ffmpeg.
+    </p>
+  </section>
+
+  <footer>Runs entirely on your own device. <a href="https://github.com/lyle-bongani/ppt-compresor-" rel="noopener">Source on GitHub</a>.</footer>
+</div>
+<script type="module" src="./app.js"></script>
+</body>
+</html>

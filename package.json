@@ -11,6 +11,7 @@
   "dependencies": {
     "archiver": "^7.0.1",
     "express": "^4.21.2",
+    "fflate": "^0.8.3",
     "multer": "^2.2.0",
     "sharp": "^0.33.5",
     "yauzl": "^3.2.0"

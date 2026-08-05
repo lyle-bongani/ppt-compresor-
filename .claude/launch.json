@@ -2,7 +2,14 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "pptx-compressor",
+      "name": "web",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["scripts/serve-static.js"],
+      "port": 8080,
+      "autoPort": true
+    },
+    {
+      "name": "server",
       "runtimeExecutable": "npm",
       "runtimeArgs": ["start"],
       "port": 3000,

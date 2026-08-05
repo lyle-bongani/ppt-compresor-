@@ -4,14 +4,39 @@ Shrinks oversized PowerPoint files. Slides, layouts, masters, theme, fonts,
 animations and speaker notes come out **byte-for-byte identical** — only the
 media inside the package is touched.
 
-Measured on a 185 MB test deck: **185 MB → 13 MB (93%) in 14 seconds.**
+There are two builds of the same pipeline:
+
+| | `web/` — browser build | `server.js` / `cli.js` — Node build |
+|---|---|---|
+| Runs | entirely on the visitor's device | on a server, or your own machine |
+| Hosting | **free static files** — Vercel, Cloudflare Pages, GitHub Pages | needs a container host with a real disk |
+| File size limit | your own RAM | whatever the host allows |
+| Uploads | none — the file never leaves the device | the file is uploaded |
+| Video | passed through untouched | re-encoded via ffmpeg |
+| Encoder | browser JPEG/PNG | mozjpeg + libvips (slightly better) |
+
+**The browser build is the one to deploy publicly.** It is free to host, has no
+upload step, no timeout, and no size ceiling. The Node build exists for batch
+work on your own machine and for decks that are mostly video.
+
+Measured results on generated test decks:
+
+| Build | Input | Preset | Output | Time |
+|---|---|---|---|---|
+| Node | 185 MB | balanced | **13 MB** (93%) | 14 s |
+| Browser | 77 MB | balanced | **0.42 MB** (99%) | 5 s |
+| Browser | 77 MB | lossless | 47 MB (39%) | 14 s |
+
+## Running locally
 
 ```bash
 npm install
-npm start
+node scripts/serve-static.js     # browser build  -> http://localhost:8080
+npm start                        # Node server    -> http://localhost:3000
 ```
 
-Then open http://localhost:3000.
+The browser build needs to be served over HTTP even locally — ES modules and
+Web Workers cannot load from `file://`.
 
 ---
 
@@ -95,6 +120,31 @@ node scripts/make-test-deck.js test-deck.pptx 8
 
 ## Putting it online
 
+### The browser build — free, and what you almost certainly want
+
+`web/` is static files with no build step. Deploy it anywhere that serves
+static content, at zero cost, with no size or timeout limits — because nothing
+is ever uploaded.
+
+**Vercel** — `vercel.json` is already configured to publish `web/`. Import the
+repo and deploy; no settings to change. (Vercel's 4.5 MB body limit applies
+only to serverless functions, and there are none here.)
+
+**GitHub Pages** — `.github/workflows/pages.yml` is already committed. In the
+repo, go to Settings → Pages → Source → **GitHub Actions**, then push. It
+publishes automatically on every commit to `main`. All asset paths are relative,
+so serving from a `/repo-name/` subpath works.
+
+**Cloudflare Pages** — connect the repo, set build command to none and output
+directory to `web`.
+
+Requirements on the visitor's side: any current browser (Chrome, Edge, Firefox,
+Safari 16.4+) and enough free RAM for the deck. It must be served over HTTPS or
+localhost, since it uses `crypto.subtle` to detect duplicate images — every host
+above provides HTTPS by default.
+
+### The Node build — only if you need video re-encoding
+
 **This will not run on Vercel, Netlify, or Cloudflare Workers.** Those are
 serverless: they cap request bodies (Vercel is 4.5 MB), have short execution
 timeouts, and give you no writable disk. A 1 GB upload needs none of those
@@ -107,9 +157,55 @@ docker build -t pptx-compressor .
 docker run -p 3000:3000 -e MAX_UPLOAD_MB=2048 pptx-compressor
 ```
 
-Works as-is on **Railway**, **Render**, **Fly.io**, **DigitalOcean App
-Platform**, or any VPS. Push the repo, point the platform at the `Dockerfile`,
-done.
+### Which host — this depends entirely on your file sizes
+
+The binding constraint is **not** disk or RAM. It is the platform's HTTP
+timeout, because a 1 GB upload occupies a single long-lived request.
+
+Upload time for 1 GB at the user's **upload** speed (usually far slower than
+their download speed):
+
+| Upload speed | 1 GB takes |
+|---|---|
+| 10 Mbps | ~14 min |
+| 25 Mbps | ~5.5 min |
+| 50 Mbps | ~2.7 min |
+| 100 Mbps | ~1.4 min |
+
+Against that:
+
+| Host | HTTP timeout | Verdict |
+|---|---|---|
+| **Railway** | **5 min, cannot be raised** | Great up to ~300 MB. 1 GB fails unless the user has 30+ Mbps up. |
+| **Render** (free) | spins down after 15 min idle, 512 MB RAM | Not viable — sharp needs more RAM than that. Paid tier only. |
+| **Fly.io** | 60 s *idle* (an active upload keeps it alive); raising the hard limit needs Pro or a support request | Workable, but large uploads are a known sore spot. |
+| **VPS** (Hetzner, DigitalOcean) | whatever you configure | The only option with no ceiling. |
+
+**If your files are mostly under ~300 MB → Railway.** Connect the GitHub repo,
+it detects the `Dockerfile`, done in about ten minutes.
+
+**If you genuinely need 1 GB → a VPS.** A Hetzner CX22 (2 vCPU, 4 GB RAM, 40 GB
+NVMe, ~€4.35/mo) fits this workload well and costs less than most PaaS free-tier
+upgrades. Put nginx in front with:
+
+```nginx
+client_max_body_size 2048m;
+proxy_read_timeout   1800s;
+proxy_send_timeout   1800s;
+proxy_request_buffering off;   # stream to the app instead of buffering 1 GB to disk first
+```
+
+### The architecture that removes the problem entirely
+
+For 1 GB uploads at any real scale, stop sending the file through the app
+server. Have the browser upload straight to object storage (Cloudflare R2 or S3)
+using a presigned URL, then hand the app only the object key. The upload never
+touches your server, so no platform HTTP timeout applies, and you can host the
+app itself anywhere — including Railway.
+
+That is a meaningful change to `server.js` and the frontend, not a config flag,
+but it is the correct design if 1 GB files are the normal case rather than the
+exception.
 
 ### Sizing
 
@@ -148,23 +244,44 @@ later. Nothing is retained and nothing is sent anywhere else.
 ## Layout
 
 ```
-server.js              HTTP server, upload handling, job tracking
-cli.js                 command-line front end
-lib/compress.js        the pipeline
-lib/analyze.js         works out each image's true on-screen size
-lib/media.js           image and video re-encoding
-lib/ooxml.js           relationships, content types, package paths
-lib/zip.js             streaming extract and repack
-lib/presets.js         quality levels
-public/                the web UI
-scripts/validate.js    proves an output is structurally sound
+web/                       BROWSER BUILD — deploy this, it is free to host
+  index.html  app.js       UI
+  worker.js                the pipeline, in a Web Worker
+  lib/analyze.js           works out each image's true on-screen size
+  lib/imaging.js           canvas-based resampling and re-encoding
+  lib/ooxml.js             relationships, content types, package paths
+  lib/presets.js           quality levels
+  vendor/fflate.js         ZIP reader/writer (vendored, no CDN)
+
+server.js                  NODE BUILD — HTTP server, uploads, job tracking
+cli.js                     command-line front end
+lib/compress.js            the pipeline
+lib/media.js               image and video re-encoding (sharp + ffmpeg)
+lib/zip.js                 streaming extract and repack
+lib/{analyze,ooxml,presets}.js   Node counterparts of the web/lib modules
+public/                    UI for the Node server
+
+scripts/validate.js        proves an output is structurally sound
 scripts/make-test-deck.js  generates a bloated deck for testing
+scripts/serve-static.js    dev server for the browser build
 ```
+
+The two builds deliberately keep separate copies of the analysis code: the Node
+side reads from disk, the browser side works on strings in memory. The logic is
+the same, and `scripts/validate.js` is run against the output of both.
 
 ## Limits
 
 - **`.pptx` only.** Legacy `.ppt` is a completely different binary format — open
   it in PowerPoint and "Save As" `.pptx` first.
+- **Browser build: no video re-encoding.** Browsers cannot transcode video, so
+  embedded media passes through untouched and you are told how much it accounts
+  for. A deck that is mostly video needs the Node build.
+- **Browser build: lossless mode skips images with transparency.** A 2D canvas
+  stores colour premultiplied by alpha, so any pixel with alpha below 255 would
+  lose precision on the round trip. Rather than quietly break the guarantee,
+  those images are left untouched. Opaque images round-trip exactly — verified
+  at zero differing subpixels across a 3200×2133 photo.
 - **Vector media is never touched.** EMF, WMF and SVG are already small, and
   rasterising them would genuinely damage quality.
 - **Animated GIFs are left alone**, to avoid flattening them.

@@ -5,3 +5,6 @@ out-*.pptx
 test-deck.pptx
 .env
 npm-debug.log*
+
+probe-*.png
+browser-out.pptx
