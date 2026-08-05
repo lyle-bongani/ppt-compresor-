@@ -29,6 +29,11 @@
 
 * { box-sizing: border-box; }
 
+/* The UA rule for [hidden] is display:none, but any author `display` rule
+   beats it on specificity -- which would leave .filecard (flex) and .primary
+   (block) visible while marked hidden. */
+[hidden] { display: none !important; }
+
 body {
   margin: 0;
   background: var(--bg);
